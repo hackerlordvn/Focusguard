@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <title>FocusGuard - Nhật Ký Vi Phạm Thí Sinh</title>
+    <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; background: #f0f2f5; padding: 20px; color: #333; }
+        .container { max-width: 900px; margin: 0 auto; background: white; padding: 30px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.05); }
+        .back-link { display: inline-block; margin-bottom: 20px; color: #3498db; text-decoration: none; font-weight: bold; }
+        .profile-header { display: flex; align-items: center; gap: 20px; border-bottom: 2px solid #eee; padding-bottom: 20px; margin-bottom: 20px; }
+        .avatar { width: 80px; height: 80px; background: #3498db; color: white; border-radius: 50%; display: flex; justify-content: center; align-items: center; font-size: 32px; font-weight: bold; }
+        .info h2 { margin: 0 0 5px 0; color: #2c3e50; }
+        .info p { margin: 3px 0; color: #666; font-size: 14px; }
+        table { width: 100%; border-collapse: collapse; margin-top: 15px; }
+        th, td { padding: 12px 15px; text-align: left; border-bottom: 1px solid #ddd; vertical-align: middle; }
+        th { background: #2c3e50; color: white; }
+        .snapshot-thumb { width: 90px; height: 65px; object-fit: cover; border-radius: 6px; border: 1px solid #ccc; cursor: pointer; transition: 0.2s; }
+        .snapshot-thumb:hover { transform: scale(2); z-index: 10; position: relative; box-shadow: 0 4px 20px rgba(0,0,0,0.4); }
+        .badge { padding: 4px 8px; border-radius: 4px; color: white; font-size: 12px; font-weight: bold; }
+        .badge-multi { background: #e74c3c; }
+        .badge-unfocused { background: #e67e22; }
+        .badge-absent { background: #c0392b; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <a href="admin.html" class="back-link">← Quay lại Bảng Giám Sát Chung</a>
+        
+        <div class="profile-header">
+            <div class="avatar" id="avatar-text">?</div>
+            <div class="info" id="student-details">
+                <h2>Đang tải thông tin thí sinh...</h2>
+            </div>
+        </div>
+
+        <h3>📋 Nhật Ký Vi Phạm Chi Tiết & Ảnh Bằng Chứng</h3>
+        <table>
+            <thead>
+                <tr>
+                    <th>Thời gian</th>
+                    <th>Ảnh Bằng Chứng</th>
+                    <th>Loại Vi Phạm</th>
+                    <th>Chi Tiết Cảnh Báo</th>
+                </tr>
+            </thead>
+            <tbody id="personal-logs">
+                <tr><td colspan="4" style="text-align: center;">Đang tải dữ liệu...</td></tr>
+            </tbody>
+        </table>
+    </div>
+
+    <script>
+        const urlParams = new URLSearchParams(window.location.search);
+        const studentId = urlParams.get('id');
+
+        if (!studentId) {
+            alert('Không tìm thấy mã thí sinh!');
+            window.location.href = 'admin.html';
+        }
+
+        const socket = io("http://localhost:3000");
+        socket.emit('join_session', { role: 'student', student_id: studentId });
+
+        fetch(`/api/student/${studentId}`)
+            .then(res => res.json())
+            .then(data => {
+                if (data.error) {
+                    alert(data.error);
+                    window.location.href = 'admin.html';
+                    return;
+                }
+                const s = data.student;
+                document.getElementById('avatar-text').innerText = s.student_name.charAt(0).toUpperCase();
+                document.getElementById('student-details').innerHTML = `
+                    <h2>${s.student_name}</h2>
+                    <p><b>Số Báo Danh (SBD):</b> ${s.student_id}</p>
+                    <p><b>Lớp:</b> ${s.student_class || 'Chưa cập nhật'} | <b>Trường:</b> ${s.student_school || 'Chưa cập nhật'}</p>
+                    <p><b>Đăng nhập gần nhất:</b> ${new Date(s.last_login).toLocaleString()}</p>
+                `;
+
+                const tbody = document.getElementById('personal-logs');
+                if (!data.logs || data.logs.length === 0) {
+                    tbody.innerHTML = `<tr><td colspan="4" style="text-align: center; color: #2ecc71;">Tuyệt vời! Thí sinh này chưa có ghi nhận vi phạm nào.</td></tr>`;
+                    return;
+                }
+
+                tbody.innerHTML = '';
+                data.logs.forEach(log => renderLogRow(log));
+            });
+
+        socket.on('personal_violation_alert', (log) => {
+            renderLogRow(log, true);
+        });
+
+        function renderLogRow(log, prepend = false) {
+            const tbody = document.getElementById('personal-logs');
+            if (tbody.innerHTML.includes('Tuyệt vời') || tbody.innerHTML.includes('Đang tải')) {
+                tbody.innerHTML = '';
+            }
+
+            let badgeClass = 'badge-unfocused';
+            if (log.violation_type.includes('Nhiều người')) badgeClass = 'badge-multi';
+            if (log.violation_type.includes('rời')) badgeClass = 'badge-absent';
+
+            let imgHtml = log.snapshot ? `<img src="${log.snapshot}" class="snapshot-thumb" alt="Bằng chứng">` : '<span style="color:gray; font-size:12px;">Không có</span>';
+
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td>${new Date(log.timestamp).toLocaleTimeString()}</td>
+                <td>${imgHtml}</td>
+                <td><span class="badge ${badgeClass}">${log.violation_type}</span></td>
+                <td>${log.details}</td>
+            `;
+            if (prepend) tbody.prepend(tr);
+            else tbody.appendChild(tr);
+        }
+    </script>
+</body>
+</html>
